@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skjoldhøj Laundry</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #fffdf8; --ink: #1c1b19; --muted: #7a756b; --line: #e6e0d4;
+    --free: #2f9e6b; --free-bg: #e3f4ea; --busy: #c8553d; --busy-bg: #f8e6e0; --soon: #d99a20; --soon-bg: #fbf0d9;
+    --star: #e0a400;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme=light]) {
+      --bg: #0f1115; --card: #171a20; --ink: #ece9e2; --muted: #8b8f99; --line: #252a33;
+      --free: #4fd197; --free-bg: #143326; --busy: #ff7a5c; --busy-bg: #3a1d17; --soon: #ffc04d; --soon-bg: #3a2c10;
+    }
+  }
+  :root[data-theme=dark] {
+      --bg: #0f1115; --card: #171a20; --ink: #ece9e2; --muted: #8b8f99; --line: #252a33;
+      --free: #4fd197; --free-bg: #143326; --busy: #ff7a5c; --busy-bg: #3a1d17; --soon: #ffc04d; --soon-bg: #3a2c10;
+  }
+  .i { width: 1.1em; height: 1.1em; vertical-align: -0.18em; flex: none; }
+  h1 .i { width: 1.15em; height: 1.15em; color: var(--free); }
+  .m .st .i { width: 15px; height: 15px; margin-right: 3px; vertical-align: -2px; }
+  .pill .i { margin-right: 2px; }
+  #theme { background: none; border: 0; color: var(--muted); font-size: 18px; cursor: pointer; padding: 0 0 0 10px; vertical-align: -3px; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.35 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 14px 40px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; max-width: 720px; margin: 4px auto 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  #meta { color: var(--muted); font-size: 13px; cursor: pointer; user-select: none; }
+  #meta.stale { color: var(--busy); }
+  main { max-width: 720px; margin: 0 auto; display: grid; gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 12px 12px 14px; }
+  .card.fav { border-color: var(--star); box-shadow: 0 0 0 1px var(--star) inset; }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .head h2 { font-size: 17px; margin: 0; flex: 1; }
+  .head .addr { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
+  .pill { font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .pill.ok { background: var(--free-bg); color: var(--free); }
+  .pill.none { background: var(--busy-bg); color: var(--busy); }
+  nav { max-width: 720px; margin: 0 auto 12px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  nav button { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13px;
+    font-weight: 600; padding: 6px 11px; border-radius: 999px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+  nav button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  nav .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--busy); }
+  nav .dot.ok { background: var(--free); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 7px; }
+  .m { border-radius: 12px; padding: 8px 9px; display: flex; flex-direction: column; gap: 1px; min-height: 58px; }
+  .m.idle { background: var(--free-bg); color: var(--free); }
+  .m.busy { background: var(--busy-bg); color: var(--busy); }
+  .m.soon { background: var(--soon-bg); color: var(--soon); }
+  .m .top { display: flex; justify-content: space-between; font-size: 12px; opacity: .85; }
+  .m .st { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+  .err { color: var(--busy); font-size: 13px; }
+  .loading { color: var(--muted); text-align: center; padding: 40px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Skjoldhøj Laundry</h1>
+  <span><span id="meta" title="Tap to refresh">loading…</span><button id="theme" title="Theme"></button></span>
+</header>
+<nav id="nav"></nav>
+<main id="app"><div class="loading">Checking the machines…</div></main>
+
+<script>
+// Icons: Tabler Icons v3.55.0 (MIT) — https://tabler.io/icons
+const ICONS = {"washer": "<path d=\"M5 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -14\" /><path d=\"M8 14a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" /><path d=\"M8 6h.01\" /><path d=\"M11 6h.01\" /><path d=\"M14 6h2\" /><path d=\"M8 14c1.333 -.667 2.667 -.667 4 0c1.333 .667 2.667 .667 4 0\" />", "dryer": "<path d=\"M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12\" /><path d=\"M6 12a6 6 0 1 0 12 0a6 6 0 1 0 -12 0\" />", "free": "<path d=\"M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6\" />", "busy": "<path d=\"M6.5 7h11\" /><path d=\"M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1\" /><path d=\"M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1\" />", "soon": "<path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" /><path d=\"M12 12l3 2\" /><path d=\"M12 7v5\" />", "refresh": "<path d=\"M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4\" /><path d=\"M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4\" />", "auto": "<path d=\"M9.173 14.83a4 4 0 1 1 5.657 -5.657\" /><path d=\"M11.294 12.707l.174 .247a7.5 7.5 0 0 0 8.845 2.492a9 9 0 0 1 -14.671 2.914\" /><path d=\"M3 12h1\" /><path d=\"M12 3v1\" /><path d=\"M5.6 5.6l.7 .7\" /><path d=\"M3 21l18 -18\" />", "dark": "<path d=\"M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008\" />", "light": "<path d=\"M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" /><path d=\"M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7\" />"};
+const ic = (n, cls = "i") => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+// theme: ?theme=dark|light|auto in the URL wins, else last choice, else follow the system
+const THEMES = ["auto", "dark", "light"];
+let theme = new URLSearchParams(location.search).get("theme") ?? localStorage.getItem("theme") ?? "auto";
+function applyTheme() {
+  if (theme === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  document.getElementById("theme").innerHTML = ic(THEMES.includes(theme) ? theme : "auto");
+}
+const FAV_KEY = "fav-laundry";
+let data = null;
+let fav = localStorage.getItem(FAV_KEY) ?? "9533"; // Blok 23 by default; "all" shows every block
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const shortName = (n) => n.replace(/^.*?-\s*/, "");
+const elapsedMin = () => (data ? (Date.now() - Date.parse(data.fetchedAt)) / 60000 : 0);
+
+function machineTile(m) {
+  let cls = m.status, st = m.status === "idle" ? "Free" : "Busy";
+  if (m.status === "busy" && m.minutesLeft != null) {
+    // count down locally between refreshes
+    const left = Math.max(0, Math.round(m.minutesLeft - elapsedMin()));
+    st = left === 0 ? "any sec" : `${left} min`;
+    if (left <= 5) cls = "soon";
+  } else if (m.status === "busy" && m.text) {
+    st = m.text.length <= 10 ? m.text : "Busy";
+  }
+  const num = m.name.match(/\d+/)?.[0] ?? m.number;
+  return `<div class="m ${cls}" title="${esc(m.name)}: ${esc(m.text)}">
+    <div class="top"><span>${ic(m.kind)} ${m.kind === "washer" ? "Wash" : "Dry"}</span><span>#${esc(num)}</span></div>
+    <div class="st">${ic(cls === "idle" ? "free" : cls === "soon" ? "soon" : "busy")}${esc(st)}</div></div>`;
+}
+
+function render() {
+  if (!data) return;
+  if (fav !== "all" && !data.laundries.some((l) => String(l.number) === fav)) fav = "all";
+  const freeW = (l) => l.machines.filter((m) => m.kind === "washer" && m.status === "idle").length;
+  document.getElementById("nav").innerHTML =
+    data.laundries.map((l) => `<button data-fav="${l.number}" class="${String(l.number) === fav ? "on" : ""}">
+      <span class="dot ${freeW(l) ? "ok" : ""}"></span>${esc(shortName(l.name))}</button>`).join("") +
+    `<button data-fav="all" class="${fav === "all" ? "on" : ""}">All</button>`;
+  document.querySelector("nav .on")?.scrollIntoView({ inline: "center", block: "nearest" });
+  const laundries = fav === "all" ? data.laundries : data.laundries.filter((l) => String(l.number) === fav);
+  document.getElementById("app").innerHTML = laundries.map((l) => {
+    const w = l.machines.filter((m) => m.kind === "washer" && m.status === "idle").length;
+    const d = l.machines.filter((m) => m.kind === "dryer" && m.status === "idle").length;
+    return `<section class="card">
+      <div class="head">
+        <h2>${esc(shortName(l.name))}<span class="addr">${esc(l.address)}</span></h2>
+        <span class="pill ${w ? "ok" : "none"}">${ic("washer")}${w}</span>
+        <span class="pill ${d ? "ok" : "none"}">${ic("dryer")}${d}</span>
+      </div>
+      ${l.error ? `<div class="err">⚠️ ${esc(l.error)}</div>` : ""}
+      <div class="grid">${l.machines.map(machineTile).join("")}</div>
+    </section>`;
+  }).join("");
+  const ago = Math.round(elapsedMin() * 60);
+  const meta = document.getElementById("meta");
+  meta.textContent = (data.stale ? "⚠️ stale · " : "") + (ago < 60 ? `${ago}s ago` : `${Math.round(ago / 60)} min ago`);
+  meta.className = data.stale || ago > 180 ? "stale" : "";
+}
+
+async function load() {
+  try {
+    const r = await fetch("/api/states");
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    data = j;
+  } catch (e) {
+    if (!data) document.getElementById("app").innerHTML = `<div class="loading err">Couldn't load: ${esc(e.message)}</div>`;
+  }
+  render();
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-fav]");
+  if (b) { fav = b.dataset.fav; localStorage.setItem(FAV_KEY, fav); render(); }
+  if (e.target.id === "meta") load();
+  if (e.target.id === "theme") {
+    theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+    localStorage.setItem("theme", theme); applyTheme();
+  }
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+setInterval(() => { if (!document.hidden) load(); }, 60_000);
+setInterval(render, 10_000); // keep "x ago" and countdowns ticking
+document.getElementById("title").insertAdjacentHTML("afterbegin", ic("washer") + " ");
+applyTheme();
+load();
+</script>
+</body>
+</html>
