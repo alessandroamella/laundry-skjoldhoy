@@ -7,7 +7,8 @@
     "dev": "bun --hot server.ts",
     "start": "bun server.ts",
     "status": "bun cli.ts",
-    "typecheck": "bun check"
+    "typecheck": "bun check",
+    "kwgt": "bun widget/build-kwgt.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"

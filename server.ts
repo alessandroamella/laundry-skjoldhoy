@@ -40,7 +40,17 @@ function summarize(l: Laundry) {
     text: `${w}/${total("washer")} 🧺 · ${d}/${total("dryer")} 🌀`,
     // one line per block, e.g. "38 ✓ · 39 14m · 40 busy" — easy to drop into a widget text field
     line: l.machines.map((m) => `${m.number} ${short(m)}`).join(" · "),
-    machines: l.machines.map((m) => ({ n: m.number, kind: m.kind, free: m.status === "idle", min: m.minutesLeft, s: short(m) })),
+    summary: `${w}/${total("washer")} wash · ${d}/${total("dryer")} dry`,
+    machines: l.machines.map((m) => ({
+      n: m.number,
+      kind: m.kind,
+      free: m.status === "idle",
+      min: m.minutesLeft,
+      s: short(m),
+      // widget-friendly: c = free | soon (≤5 min) | busy, t = "free" | "13m" | "busy"
+      c: m.status === "idle" ? "free" : m.minutesLeft != null && m.minutesLeft <= 5 ? "soon" : "busy",
+      t: m.status === "idle" ? "free" : m.minutesLeft != null ? `${m.minutesLeft}m` : "busy",
+    })),
     error: l.error,
   };
 }
@@ -71,8 +81,9 @@ const server = Bun.serve({
       return withSnapshot((s) => {
         const blocks = s.data.map(summarize);
         const fetchedAt = new Date(s.fetchedAt).toISOString();
-        if (only) return { fetchedAt, ...(blocks.find((b) => String(b.laundry) === only) ?? { error: "unknown laundry" }) };
-        return { fetchedAt, blocks };
+        const updated = new Date(s.fetchedAt).toLocaleTimeString("en-GB", { timeZone: "Europe/Copenhagen", hour: "2-digit", minute: "2-digit" });
+        if (only) return { fetchedAt, updated, ...(blocks.find((b) => String(b.laundry) === only) ?? { error: "unknown laundry" }) };
+        return { fetchedAt, updated, blocks };
       });
     },
   },
