@@ -127,6 +127,9 @@ const num = (index: number, title: string, formula: string, value: number) => ({
   index, type: "NUMBER", title, min: 0, max: 4000, value, toggles: 10, global_formula: formula,
 });
 
+// list row height: the space under the header split into MAX rows
+const fill = `(gv(h)-2*gv(pad)-gv(hh)-gv(gap)*1.5-${MAX - 1}*gv(gap))/${MAX}`;
+
 const preset = {
   preset_info: {
     version: 13,
@@ -151,7 +154,9 @@ const preset = {
       },
       url: {
         index: 2, type: "TEXT", title: "url", value: `${BASE}/api/widget?laundry=9533`, toggles: 10,
-        global_formula: `${BASE}/api/widget?laundry=$gv(laundry)$`,
+        // wg() caches per URL; a param that changes every minute forces a fresh download
+        // (same trick as the docs' reddit recipe: "?refresh="+df(D))
+        global_formula: `${BASE}/api/widget?laundry=$gv(laundry)$&t=$df(Hmm)$`,
       },
       w: num(3, "w", "$si(rwidth)$", 720),
       h: num(4, "h", "$si(rheight)$", 340),
@@ -165,7 +170,7 @@ const preset = {
       tw: num(11, "tw", `$(gv(cw)-${MAX - 1}*gv(gap))/${MAX}$`, 82),
       th: num(12, "th", "$gv(h)-2*gv(pad)-gv(hh)-gv(gap)*1.5$", 204),
       // list row height: fill the space under the header, but never taller than w/5
-      rh: num(13, "rh", `$lv("r", (gv(h)-2*gv(pad)-gv(hh)-gv(gap)*1.5-${MAX - 1}*gv(gap))/${MAX})$$if(lv(r)>gv(w)/5, gv(w)/5, lv(r))$`, 80),
+      rh: num(13, "rh", `$mu(min, ${fill}, gv(w)/5)$`, 80), // mu(min, a, b): docs.kustom.rocks/docs/reference/functions/mu
       bg: color(14, "bg", "#FF171A20", "#FFFFFDF8"),
       fg: color(15, "fg", "#FFECE9E2", "#FF1C1B19"),
       sub: color(16, "sub", "#FF9A968E", "#FF6B675F"),
