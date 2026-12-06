@@ -2,7 +2,7 @@
 
 Live status of the Skjoldhøjkollegiet laundry machines, scraped from the MieleLogic API.
 
-Live: https://laundry-skjoldhoy.vercel.app · Android widget setup: [WIDGET.md](WIDGET.md)
+Live: https://laundry-skjoldhoy.vercel.app · Android widget: [WIDGET.md](WIDGET.md)
 
 ## Setup
 
