@@ -5,9 +5,9 @@
 ## Quick: ready-made preset
 
 1. Install **KWGT Kustom Widget Maker** from the Play Store.
-2. On your phone, open https://laundry-skjoldhoy.vercel.app and tap **📲 Android widget (KWGT preset)** at the bottom. It downloads `skjoldhoy-laundry.kwgt`.
+2. On your phone, open https://laundry-skjoldhoy.vercel.app and tap **📲 Android widget (KWGT preset)** at the bottom. It downloads `skjoldhoy-laundry-<version>.kwgt` (the version is the build date+time, e.g. `1206-1313`; the preset title in KWGT carries the same version).
 3. Long-press the home screen → **Widgets** → **KWGT** → drag a KWGT widget onto the screen. **Resize it first** (long-press → drag the borders): wide (4×2) shows tiles, tall (4×4 or bigger) shows a list.
-4. Tap the empty widget → **Load preset** → the 📁 **folder** button at the top → **Import** → pick `skjoldhoy-laundry.kwgt` from Downloads → tap it → **💾 save** (top right).
+4. Tap the empty widget → **Load preset** → the 📁 **folder** button at the top → **Import** → pick the newest `skjoldhoy-laundry-….kwgt` from Downloads → tap it → **💾 save** (top right).
 
 Alternative to step 4: copy the file (don't unzip it) into `Kustom/widgets/` on the phone's storage, and it appears under *Load preset → SD card*.
 

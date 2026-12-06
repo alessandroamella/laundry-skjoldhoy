@@ -11,7 +11,17 @@
 import { $ } from "bun";
 
 const BASE = process.env.WIDGET_BASE ?? "https://laundry-skjoldhoy.vercel.app";
-const OUT = `${import.meta.dir}/../public/skjoldhoy-laundry.kwgt`;
+// Every build gets its own file name + title (e.g. skjoldhoy-laundry-1206-1315.kwgt), so on the
+// phone you can't end up importing an older download or KWGT's saved copy of a previous version.
+const parts = Object.fromEntries(
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Copenhagen", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
+    .formatToParts(new Date())
+    .map((p) => [p.type, p.value]),
+);
+const VERSION = `${parts.month}${parts.day}-${parts.hour}${parts.minute}`;
+const PUBLIC = `${import.meta.dir}/../public`;
+const FILE = `skjoldhoy-laundry-${VERSION}.kwgt`;
+const OUT = `${PUBLIC}/${FILE}`;
 
 type Mod = Record<string, unknown>;
 const wg = (path: string) => `wg(gv(url), json, ".${path}")`;
@@ -133,7 +143,7 @@ const fill = `(gv(h)-2*gv(pad)-gv(hh)-gv(gap)*1.5-${MAX - 1}*gv(gap))/${MAX}`;
 const preset = {
   preset_info: {
     version: 13,
-    title: "Skjoldhøj Laundry",
+    title: `Skjoldhøj Laundry ${VERSION}`,
     description: "Live MieleLogic machine status for Skjoldhøjkollegiet. Set the 'laundry' global to pick your block. Wide = tiles, tall = list.",
     author: "laundry-skjoldhoy",
     email: "",
@@ -278,6 +288,9 @@ await $`rsvg-convert ${tmp}/wide.svg -o ${import.meta.dir}/preview.png`;
 await $`rsvg-convert ${tmp}/tall.svg -o ${import.meta.dir}/preview-tall.png`;
 await $`magick ${import.meta.dir}/preview.png -quality 90 ${tmp}/preset_thumb_portrait.jpg`;
 await $`magick ${import.meta.dir}/preview.png -quality 90 ${tmp}/preset_thumb_landscape.jpg`;
-await $`rm -f ${OUT} && cd ${tmp} && zip -q -X ${OUT} preset.json preset_thumb_portrait.jpg preset_thumb_landscape.jpg`;
+await $`rm -f ${PUBLIC}/skjoldhoy-laundry*.kwgt && cd ${tmp} && zip -q -X ${OUT} preset.json preset_thumb_portrait.jpg preset_thumb_landscape.jpg`;
 await $`rm -rf ${tmp}`;
-console.log(`wrote ${OUT}`);
+// point the web page's download link at the new file
+const index = Bun.file(`${PUBLIC}/index.html`);
+await Bun.write(index, (await index.text()).replace(/href="\/skjoldhoy-laundry[^"]*\.kwgt"/, `href="/${FILE}"`));
+console.log(`wrote public/${FILE}`);
