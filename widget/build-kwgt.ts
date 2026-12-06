@@ -12,7 +12,6 @@ import { $ } from "bun";
 
 const BASE = process.env.WIDGET_BASE ?? "https://laundry-skjoldhoy.vercel.app";
 const OUT = `${import.meta.dir}/../public/skjoldhoy-laundry.kwgt`;
-const MAX = 7; // biggest block has 7 machines; missing ones hide themselves
 
 type Mod = Record<string, unknown>;
 const wg = (path: string) => `wg(gv(url), json, ".${path}")`;
@@ -54,7 +53,27 @@ const rect = (title: string, f: { w: string; h: string; r: string; color: string
 // per machine: green free / yellow ≤5 min / red busy
 const stateColor = (i: number) => `if(${m(i, "c")}=free, gv(free), if(${m(i, "c")}=soon, gv(soon), gv(busy)))`;
 const tint = (i: number) => `$ce(${stateColor(i)}, alpha, 18)$`;
-const visible = (i: number) => ({ config_visible: `$if(${m(i, "n")}>0, ALWAYS, NEVER)$` });
+const CLEAR = "$#00000000$";
+
+/** Invisible box, used for padding/fixed sizes so nothing depends on position offsets. */
+const spacer = (w: string, h: string) => rect("Spacer", { w, h, r: "0", color: CLEAR });
+
+// Blocks differ in machine count (6 or 7). Visibility must not depend on wg() (KWGT doesn't
+// re-evaluate it after the download), so tile i is shown based on the chosen laundry number,
+// using the live machine counts at build time. REMOVE (not NEVER) so hidden things take no space.
+const counts: Record<string, number> = Object.fromEntries(
+  ((await (await fetch(`${BASE}/api/widget`)).json()) as { blocks: { laundry: number; machines: unknown[] }[] }).blocks.map((b) => [
+    String(b.laundry),
+    b.machines.length,
+  ]),
+);
+const MAX = Math.max(...Object.values(counts));
+const MIN = Math.min(...Object.values(counts));
+function visible(i: number): Record<string, string> {
+  if (i < MIN) return {};
+  const has = Object.entries(counts).filter(([, c]) => c > i).map(([l]) => `gv(laundry)=${l}`);
+  return { config_visible: `$if(${has.join(" | ")}, ALWAYS, REMOVE)$` };
+}
 
 // Material Icons (built into KWGT): washing machine for washers, fan for dryers
 const icon = (i: number, size: string) =>
@@ -84,15 +103,17 @@ const row = (i: number) =>
   overlap(
     `Row ${i + 1}`,
     [
-      rect("Bg", { w: "$gv(w)-2*gv(pad)$", h: "$gv(rh)$", r: "$gv(rh)/3.2$", color: tint(i) }),
+      rect("Bg", { w: "$gv(cw)$", h: "$gv(rh)$", r: "$gv(rh)/3.2$", color: tint(i) }),
       stack("Left", "HORIZONTAL_CENTER", [
+        spacer("$gv(rh)*0.12$", "$1$"),
         icon(i, "$gv(rh)*0.58$"),
         text("Number", `[b]$${m(i, "n")}$[/b]`, "$gv(rh)*0.4$", { global: "fg" }),
         text("Kind", `$if(${m(i, "kind")}=dryer, Dryer, Washer)$`, "$gv(rh)*0.3$", { global: "sub" }),
-      ], { position_anchor: "CENTERLEFT" }, { config_margin: "$gv(rh)/5$", position_offset_x: "$gv(rh)/3$" }),
-      text("Status", `[b]$${m(i, "t")}$[/b]`, "$gv(rh)*0.36$", { formula: `$${stateColor(i)}$` }, { position_anchor: "CENTERRIGHT" }, {
-        position_offset_x: "$0-gv(rh)/2.5$",
-      }),
+      ], { position_anchor: "CENTERLEFT" }, { config_margin: "$gv(rh)/5$" }),
+      stack("Right", "HORIZONTAL_CENTER", [
+        text("Status", `[b]$${m(i, "t")}$[/b]`, "$gv(rh)*0.36$", { formula: `$${stateColor(i)}$` }),
+        spacer("$gv(rh)*0.4$", "$1$"),
+      ], { position_anchor: "CENTERRIGHT", config_margin: 0.0 }),
     ],
     {},
     visible(i),
@@ -139,16 +160,18 @@ const preset = {
       u: num(6, "u", "$if(gv(tall)=1, gv(w)*0.42, gv(h))$", 340),
       pad: num(7, "pad", "$gv(w)/22$", 32),
       gap: num(8, "gap", "$gv(w)/60$", 12),
-      tw: num(9, "tw", `$(gv(w)-2*gv(pad)-${MAX - 1}*gv(gap))/${MAX}$`, 82),
-      th: num(10, "th", "$gv(h)*0.6$", 204),
+      cw: num(9, "cw", "$gv(w)-2*gv(pad)$", 656), // content width
+      hh: num(10, "hh", "$gv(u)*0.17$", 58), // header height
+      tw: num(11, "tw", `$(gv(cw)-${MAX - 1}*gv(gap))/${MAX}$`, 82),
+      th: num(12, "th", "$gv(h)-2*gv(pad)-gv(hh)-gv(gap)*1.5$", 204),
       // list row height: fill the space under the header, but never taller than w/5
-      rh: num(11, "rh", `$lv("r", (gv(h)-gv(u)*0.34-gv(pad)-${MAX - 1}*gv(gap))/${MAX})$$if(lv(r)>gv(w)/5, gv(w)/5, lv(r))$`, 80),
-      bg: color(12, "bg", "#FF171A20", "#FFFFFDF8"),
-      fg: color(13, "fg", "#FFECE9E2", "#FF1C1B19"),
-      sub: color(14, "sub", "#FF9A968E", "#FF6B675F"),
-      free: color(15, "free", "#FF4FD197", "#FF2F9E6B"),
-      soon: color(16, "soon", "#FFF2C14E", "#FFC08A12"),
-      busy: color(17, "busy", "#FFFF7A5C", "#FFC8553D"),
+      rh: num(13, "rh", `$lv("r", (gv(h)-2*gv(pad)-gv(hh)-gv(gap)*1.5-${MAX - 1}*gv(gap))/${MAX})$$if(lv(r)>gv(w)/5, gv(w)/5, lv(r))$`, 80),
+      bg: color(14, "bg", "#FF171A20", "#FFFFFDF8"),
+      fg: color(15, "fg", "#FFECE9E2", "#FF1C1B19"),
+      sub: color(16, "sub", "#FF9A968E", "#FF6B675F"),
+      free: color(17, "free", "#FF4FD197", "#FF2F9E6B"),
+      soon: color(18, "soon", "#FFF2C14E", "#FFC08A12"),
+      busy: color(19, "busy", "#FFFF7A5C", "#FFC8553D"),
     },
     viewgroup_items: [
       overlap(
@@ -159,24 +182,23 @@ const preset = {
             { shape_width: "$gv(w)$", shape_height: "$gv(h)$", shape_corners: "$gv(u)/9$" },
             { paint_color: "bg" },
           ),
-          text("Block", `[b]$${wg("name")}$[/b]`, "$gv(u)/8$", { global: "fg" }, { position_anchor: "TOPLEFT" }, {
-            position_offset_x: "$gv(pad)$",
-            position_offset_y: "$gv(u)/14$",
-          }),
-          text("Summary", `$${wg("summary")}$ · $${wg("updated")}$`, "$gv(u)/16$", { global: "sub" }, { position_anchor: "TOPRIGHT" }, {
-            position_offset_x: "$0-gv(pad)$",
-            position_offset_y: "$gv(u)/9$",
-          }),
-          stack("Tiles (wide)", "HORIZONTAL_CENTER", Array.from({ length: MAX }, (_, i) => tile(i)), { position_anchor: "BOTTOM" }, {
-            config_margin: "$gv(gap)$",
-            position_offset_y: "$0-gv(h)/12$",
-            config_visible: "$if(gv(tall)=1, NEVER, ALWAYS)$",
-          }),
-          stack("List (tall)", "VERTICAL_CENTER", Array.from({ length: MAX }, (_, i) => row(i)), { position_anchor: "TOP" }, {
-            config_margin: "$gv(gap)$",
-            position_offset_y: "$gv(u)*0.34$",
-            config_visible: "$if(gv(tall)=1, ALWAYS, NEVER)$",
-          }),
+          // everything is laid out by a top-anchored vertical stack; padding = spacer shapes
+          stack("Content", "VERTICAL_CENTER", [
+            spacer("$gv(cw)$", "$gv(pad)-gv(gap)*1.5$"),
+            overlap("Header", [
+              spacer("$gv(cw)$", "$gv(hh)$"),
+              text("Block", `[b]$${wg("name")}$[/b]`, "$gv(u)/8$", { global: "fg" }, { position_anchor: "CENTERLEFT" }),
+              text("Summary", `$${wg("summary")}$ · $${wg("updated")}$`, "$gv(u)/16$", { global: "sub" }, { position_anchor: "CENTERRIGHT" }),
+            ]),
+            stack("Tiles (wide)", "HORIZONTAL_CENTER", Array.from({ length: MAX }, (_, i) => tile(i)), {}, {
+              config_margin: "$gv(gap)$",
+              config_visible: "$if(gv(tall)=1, REMOVE, ALWAYS)$",
+            }),
+            stack("List (tall)", "VERTICAL_CENTER", Array.from({ length: MAX }, (_, i) => row(i)), {}, {
+              config_margin: "$gv(gap)$",
+              config_visible: "$if(gv(tall)=1, ALWAYS, REMOVE)$",
+            }),
+          ], { position_anchor: "TOP" }, { config_margin: "$gv(gap)*1.5$" }),
         ],
         {
           internal_events: [
@@ -206,14 +228,16 @@ const ICON = {
 const svgIcon = (kind: "washer" | "dryer", cx: number, cy: number, size: number, color: string) =>
   `<g transform="translate(${cx - size / 2} ${cy - size / 2}) scale(${size / 24})" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[kind]}</g>`;
 
+// mirrors the globals: content starts at y = pad, header height hh = u*0.17, then a 1.5*gap margin
 function header(W: number, u: number, pad: number) {
-  return `<text x="${pad}" y="${u / 14 + u / 8}" font-size="${u / 8}" font-weight="700" fill="#ece9e2">Blok 23</text>
-<text x="${W - pad}" y="${u / 9 + u / 16}" font-size="${u / 16}" fill="#9a968e" text-anchor="end">3/5 wash · 1/2 dry · 11:42</text>`;
+  const cy = pad + (u * 0.17) / 2;
+  return `<text x="${pad}" y="${cy + u / 22}" font-size="${u / 8}" font-weight="700" fill="#ece9e2">Blok 23</text>
+<text x="${W - pad}" y="${cy + u / 50}" font-size="${u / 16}" fill="#9a968e" text-anchor="end">3/5 wash · 1/2 dry · 11:42</text>`;
 }
 
 function wideSvg(): string {
-  const W = 1024, H = 484, pad = W / 22, gap = W / 60;
-  const tw = (W - 2 * pad - (MAX - 1) * gap) / MAX, th = H * 0.6, ty = H - th - H / 12;
+  const W = 1024, H = 484, pad = W / 22, gap = W / 60, hh = H * 0.17;
+  const tw = (W - 2 * pad - (MAX - 1) * gap) / MAX, th = H - 2 * pad - hh - gap * 1.5, ty = pad + hh + gap * 1.5;
   const tiles = MOCK.map(([n, kind, c, t], i) => {
     const x = pad + i * (tw + gap), cx = x + tw / 2;
     return `<rect x="${x}" y="${ty}" width="${tw}" height="${th}" rx="${tw / 4}" fill="${COL[c]}" fill-opacity=".18"/>
@@ -226,15 +250,15 @@ ${svgIcon(kind, cx, ty + th * 0.3, tw * 0.46, COL[c])}
 }
 
 function tallSvg(): string {
-  const W = 700, H = 760, pad = W / 22, gap = W / 60, u = W * 0.42;
-  const rh = Math.min((H - u * 0.34 - pad - (MAX - 1) * gap) / MAX, W / 5), y0 = u * 0.34;
+  const W = 700, H = 760, pad = W / 22, gap = W / 60, u = W * 0.42, hh = u * 0.17;
+  const rh = Math.min((H - 2 * pad - hh - gap * 1.5 - (MAX - 1) * gap) / MAX, W / 5), y0 = pad + hh + gap * 1.5;
   const rows = MOCK.map(([n, kind, c, t], i) => {
-    const y = y0 + i * (rh + gap), cy = y + rh / 2, x = pad + rh / 3;
+    const y = y0 + i * (rh + gap), cy = y + rh / 2, x = pad + rh * 0.12 + rh / 5;
     return `<rect x="${pad}" y="${y}" width="${W - 2 * pad}" height="${rh}" rx="${rh / 3.2}" fill="${COL[c]}" fill-opacity=".18"/>
 ${svgIcon(kind, x + rh * 0.29, cy, rh * 0.58, COL[c])}
 <text x="${x + rh * 0.58 + rh / 5}" y="${cy + rh * 0.14}" font-size="${rh * 0.4}" font-weight="700" fill="#ece9e2">${n}</text>
 <text x="${x + rh * 0.58 + rh / 5 + rh * 0.62}" y="${cy + rh * 0.11}" font-size="${rh * 0.3}" fill="#9a968e">${kind === "dryer" ? "Dryer" : "Washer"}</text>
-<text x="${W - pad - rh / 2.5}" y="${cy + rh * 0.13}" font-size="${rh * 0.36}" font-weight="700" fill="${COL[c]}" text-anchor="end">${t}</text>`;
+<text x="${W - pad - rh * 0.4}" y="${cy + rh * 0.13}" font-size="${rh * 0.36}" font-weight="700" fill="${COL[c]}" text-anchor="end">${t}</text>`;
   }).join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="Roboto, sans-serif">
 <rect width="${W}" height="${H}" rx="${u / 9}" fill="#171a20"/>${header(W, u, pad)}${rows}</svg>`;
