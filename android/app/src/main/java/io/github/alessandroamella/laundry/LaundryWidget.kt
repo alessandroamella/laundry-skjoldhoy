@@ -24,13 +24,15 @@ const val DEFAULT_BLOCK = 9533
 /** Older than this, the cached data is hidden: countdowns from hours ago mean nothing. */
 const val STALE_MS = 30 * 60_000L
 
+class Block(val name: String, val address: String, val washers: Int, val dryers: Int)
+
 val BLOCKS = linkedMapOf(
-    9528 to "Blok 1",
-    9529 to "Blok 3",
-    9530 to "Blok 5",
-    9531 to "Blok 11",
-    9532 to "Blok 17",
-    9533 to "Blok 23",
+    9528 to Block("Blok 1", "Spobjergvej 8", 4, 2),
+    9529 to Block("Blok 3", "Spobjergvej 32", 4, 2),
+    9530 to Block("Blok 5", "Spobjergvej 50", 4, 2),
+    9531 to Block("Blok 11", "Spobjergvej 88", 5, 2),
+    9532 to Block("Blok 17", "Spobjergvej 155", 5, 2),
+    9533 to Block("Blok 23", "Spobjergvej 115", 5, 2),
 )
 
 /**
@@ -140,7 +142,7 @@ class LaundryWidget : AppWidgetProvider() {
 
             fun build(layout: Int, itemLayout: Int, tall: Boolean): RemoteViews {
                 val rv = RemoteViews(ctx.packageName, layout)
-                rv.setTextViewText(R.id.title, json?.optString("name")?.ifEmpty { null } ?: BLOCKS[block] ?: "Laundry")
+                rv.setTextViewText(R.id.title, json?.optString("name")?.ifEmpty { null } ?: BLOCKS[block]?.name ?: "Laundry")
                 rv.setTextViewText(
                     R.id.updated,
                     when {
