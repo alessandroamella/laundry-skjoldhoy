@@ -15,5 +15,8 @@
   },
   "peerDependencies": {
     "typescript": "^7"
+  },
+  "dependencies": {
+    "@vercel/functions": "^4.0.0"
   }
 }

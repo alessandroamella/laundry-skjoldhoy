@@ -1,9 +1,13 @@
 import { MieleLogic, type Laundry, type Machine } from "./src/mielelogic.ts";
 import { SwrCache, type Snapshot } from "./src/cache.ts";
+import { getCache } from "@vercel/functions";
 
 const PUBLIC_DIR = `${import.meta.dir}/public`;
 const TTL_S = 60;
-const client = MieleLogic.fromEnv();
+// Runtime Cache on Vercel (shared by all instances in the region, survives cold starts), in-memory locally.
+// Namespaced: on Hobby it is shared by every project of the account.
+const store = getCache({ namespace: "laundry-skjoldhoy" });
+const client = MieleLogic.fromEnv(store);
 const cache = new SwrCache<Laundry[]>(() => client.all(), TTL_S * 1000);
 
 /** CDN caches only for what's left of our own TTL, so total staleness stays ≈ TTL. */
@@ -56,6 +60,20 @@ function summarize(l: Laundry) {
 }
 
 /** strict: the caller asked for an update (widget ↻), so wait for data at most TTL old instead of serving stale. */
+const hhmm = (t: number) =>
+  new Date(t).toLocaleTimeString("en-GB", { timeZone: "Europe/Copenhagen", hour: "2-digit", minute: "2-digit" });
+
+async function widgetBlock(n: string): Promise<Response> {
+  try {
+    const snap = await blockSnapshot(n);
+    if (!snap) return Response.json({ error: "unknown laundry" }, { status: 404 });
+    const body = { fetchedAt: new Date(snap.fetchedAt).toISOString(), updated: hhmm(snap.fetchedAt), ...summarize(snap.data) };
+    return Response.json(body, { headers: cacheHeaders(snap, true) });
+  } catch (e) {
+    return Response.json({ error: (e as Error).message }, { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
+}
+
 async function withSnapshot(fn: (snap: Snapshot<Laundry[]>) => unknown, strict = false): Promise<Response> {
   try {
     const snap = await cache.get({ strict });
@@ -63,6 +81,34 @@ async function withSnapshot(fn: (snap: Snapshot<Laundry[]>) => unknown, strict =
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502, headers: { "Cache-Control": "no-store" } });
   }
+}
+
+// Widget: one block at a time, at most TTL old, shared via the store so all instances
+// together call Miele at most once a minute per block.
+const blockFlight = new Map<string, Promise<Snapshot<Laundry> | null>>();
+
+async function blockSnapshot(n: string): Promise<Snapshot<Laundry> | null> {
+  const key = `block:${n}`;
+  const hit = (await store.get(key).catch(() => null)) as Snapshot<Laundry> | null;
+  if (hit && Date.now() - hit.fetchedAt < TTL_S * 1000) return hit;
+  let p = blockFlight.get(n);
+  if (!p) {
+    p = client
+      .laundry(n)
+      .then(async (data) => {
+        if (!data) return null;
+        const snap = { data, fetchedAt: Date.now() };
+        await store.set(key, snap, { ttl: 3600 }).catch(() => {});
+        return snap;
+      })
+      .catch((e: Error) => {
+        if (hit) return { ...hit, error: e.message }; // Miele down: old data, the widget shows its age
+        throw e;
+      })
+      .finally(() => blockFlight.delete(n));
+    blockFlight.set(n, p);
+  }
+  return p;
 }
 
 const server = Bun.serve({
@@ -79,11 +125,11 @@ const server = Bun.serve({
     // Compact summary for widgets (KWGT etc). ?laundry=9531 for a single block.
     "/api/widget": (req) => {
       const only = new URL(req.url).searchParams.get("laundry");
+      if (only) return widgetBlock(only);
       return withSnapshot((s) => {
         const blocks = s.data.map(summarize);
         const fetchedAt = new Date(s.fetchedAt).toISOString();
-        const updated = new Date(s.fetchedAt).toLocaleTimeString("en-GB", { timeZone: "Europe/Copenhagen", hour: "2-digit", minute: "2-digit" });
-        if (only) return { fetchedAt, updated, ...(blocks.find((b) => String(b.laundry) === only) ?? { error: "unknown laundry" }) };
+        const updated = hhmm(s.fetchedAt);
         return { fetchedAt, updated, blocks };
       }, true);
     },
