@@ -116,6 +116,7 @@ export class MieleLogic {
   }
 
   private async requestToken(params: Record<string, string>): Promise<string> {
+    console.log(`miele: token via ${params.grant_type}`);
     const res = await fetch(TOKEN_URL, { method: "POST", body: new URLSearchParams(params) });
     if (!res.ok) throw new Error(`MieleLogic ${params.grant_type} failed: ${res.status} ${await res.text()}`);
     const data = (await res.json()) as { access_token: string; expires_in: number; refresh_token?: string };

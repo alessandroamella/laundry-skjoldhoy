@@ -93,6 +93,7 @@ async function blockSnapshot(n: string): Promise<Snapshot<Laundry> | null> {
   if (hit && Date.now() - hit.fetchedAt < TTL_S * 1000) return hit;
   let p = blockFlight.get(n);
   if (!p) {
+    console.log(`miele: states for block ${n} (cached copy: ${hit ? Math.round((Date.now() - hit.fetchedAt) / 1000) + "s old" : "none"})`);
     p = client
       .laundry(n)
       .then(async (data) => {
