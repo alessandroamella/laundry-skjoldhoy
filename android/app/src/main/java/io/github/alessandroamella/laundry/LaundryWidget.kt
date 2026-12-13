@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -36,7 +37,7 @@ val BLOCKS = linkedMapOf(
 )
 
 /**
- * No background polling: data is fetched only when the widget is added/configured or the refresh
+ * No background polling (except while a machine is watched, see Watch.kt): data is fetched when the widget is added/configured or the refresh
  * button is tapped. Countdowns run locally (Chronometer); when one reaches zero an alarm redraws
  * the widget from the cached data, without touching the network.
  */
@@ -96,22 +97,41 @@ class LaundryWidget : AppWidgetProvider() {
             ctx, id, intent(ctx, action, id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+        /** GET the block's state; null on any failure. */
+        fun download(block: Int): String? = try {
+            val conn = URL("$BASE/api/widget?laundry=$block").openConnection() as HttpURLConnection
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 8_000
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(body).getJSONArray("machines")
+            body
+        } catch (e: Exception) {
+            null
+        }
+
+        fun ids(ctx: Context): IntArray =
+            AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, LaundryWidget::class.java))
+
+        /** Fresh data fetched elsewhere (the watcher): hand it to every widget showing that block. */
+        fun store(ctx: Context, block: Int, body: String) {
+            val p = prefs(ctx)
+            val edit = p.edit()
+            for (id in ids(ctx)) if (p.getInt("laundry_$id", DEFAULT_BLOCK) == block) {
+                edit.putString("json_$id", body).putLong("at_$id", System.currentTimeMillis()).putBoolean("err_$id", false)
+            }
+            edit.commit()
+        }
+
+        fun renderAll(ctx: Context) = ids(ctx).forEach { render(ctx, it) }
+
         private fun fetch(ctx: Context, id: Int) {
             val p = prefs(ctx)
             val now = System.currentTimeMillis()
             // ignore repeated taps; the server only refreshes once a minute anyway
             if (p.contains("json_$id") && now - p.getLong("at_$id", 0) < 20_000) return
-            try {
-                val block = p.getInt("laundry_$id", DEFAULT_BLOCK)
-                val conn = URL("$BASE/api/widget?laundry=$block").openConnection() as HttpURLConnection
-                conn.connectTimeout = 8_000
-                conn.readTimeout = 8_000
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                JSONObject(body).getJSONArray("machines")
-                p.edit().putString("json_$id", body).putLong("at_$id", now).putBoolean("err_$id", false).apply()
-            } catch (e: Exception) {
-                p.edit().putBoolean("err_$id", true).apply()
-            }
+            val body = download(p.getInt("laundry_$id", DEFAULT_BLOCK))
+            if (body != null) p.edit().putString("json_$id", body).putLong("at_$id", now).putBoolean("err_$id", false).apply()
+            else p.edit().putBoolean("err_$id", true).apply()
         }
 
         private fun since(t: Long, now: Long): String {
@@ -129,6 +149,7 @@ class LaundryWidget : AppWidgetProvider() {
         fun render(ctx: Context, id: Int, loading: Boolean = false) {
             val p = prefs(ctx)
             val block = p.getInt("laundry_$id", DEFAULT_BLOCK)
+            val watched = Watches.load(ctx).keys
             val json = p.getString("json_$id", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
             val error = p.getBoolean("err_$id", false)
             val now = System.currentTimeMillis()
@@ -187,6 +208,17 @@ class LaundryWidget : AppWidgetProvider() {
                         },
                     )
                     item.setTextViewText(R.id.number, m.optString("n"))
+                    // tap a machine to get a reminder before it ends and an alarm when it's done
+                    val n = m.optInt("n")
+                    item.setViewVisibility(R.id.bell, if ("$block:$n" in watched) View.VISIBLE else View.GONE)
+                    item.setOnClickPendingIntent(
+                        R.id.item,
+                        PendingIntent.getActivity(
+                            ctx, 0,
+                            Intent(ctx, WatchActivity::class.java).setData(Uri.parse("watch://$block/$n?kind=${m.optString("kind")}")),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ),
+                    )
                     if (tall) item.setTextViewText(R.id.kind, if (dryer) "Dryer" else "Washer")
                     if (!free && end != null && end > now) {
                         item.setChronometer(R.id.timer, SystemClock.elapsedRealtime() + (end - now), null, true)
