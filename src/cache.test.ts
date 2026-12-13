@@ -55,3 +55,12 @@ test("upstream failure keeps serving last good data", async () => {
   expect(s.data).toBe("ok");
   expect(s.error).toBe("boom");
 });
+
+test("strict get waits for a refresh instead of serving stale data", async () => {
+  let n = 0;
+  const c = new SwrCache(async () => ++n, 10, 60_000);
+  expect((await c.get()).data).toBe(1);
+  await Bun.sleep(20);
+  expect((await c.get({ strict: true })).data).toBe(2);
+  expect((await c.get({ strict: true })).data).toBe(2); // still fresh: no new upstream call
+});

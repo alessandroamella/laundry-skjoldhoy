@@ -7,10 +7,10 @@ const client = MieleLogic.fromEnv();
 const cache = new SwrCache<Laundry[]>(() => client.all(), TTL_S * 1000);
 
 /** CDN caches only for what's left of our own TTL, so total staleness stays ≈ TTL. */
-function cacheHeaders(snap: Snapshot<unknown>): Record<string, string> {
+function cacheHeaders(snap: Snapshot<unknown>, strict: boolean): Record<string, string> {
   const left = Math.max(1, TTL_S - Math.floor((Date.now() - snap.fetchedAt) / 1000));
   return {
-    "Cache-Control": `public, max-age=0, s-maxage=${left}, stale-while-revalidate=300`,
+    "Cache-Control": `public, max-age=0, s-maxage=${left}` + (strict ? "" : ", stale-while-revalidate=300"),
     "Access-Control-Allow-Origin": "*",
   };
 }
@@ -55,10 +55,11 @@ function summarize(l: Laundry) {
   };
 }
 
-async function withSnapshot(fn: (snap: Snapshot<Laundry[]>) => unknown): Promise<Response> {
+/** strict: the caller asked for an update (widget ↻), so wait for data at most TTL old instead of serving stale. */
+async function withSnapshot(fn: (snap: Snapshot<Laundry[]>) => unknown, strict = false): Promise<Response> {
   try {
-    const snap = await cache.get();
-    return Response.json(fn(snap), { headers: cacheHeaders(snap) });
+    const snap = await cache.get({ strict });
+    return Response.json(fn(snap), { headers: cacheHeaders(snap, strict) });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502, headers: { "Cache-Control": "no-store" } });
   }
@@ -84,7 +85,7 @@ const server = Bun.serve({
         const updated = new Date(s.fetchedAt).toLocaleTimeString("en-GB", { timeZone: "Europe/Copenhagen", hour: "2-digit", minute: "2-digit" });
         if (only) return { fetchedAt, updated, ...(blocks.find((b) => String(b.laundry) === only) ?? { error: "unknown laundry" }) };
         return { fetchedAt, updated, blocks };
-      });
+      }, true);
     },
   },
   // Static files from public/ (on Vercel the CDN serves these before reaching us)

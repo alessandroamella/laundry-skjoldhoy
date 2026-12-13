@@ -33,10 +33,11 @@ export class SwrCache<T> {
     return this.inFlight;
   }
 
-  async get(): Promise<Snapshot<T>> {
+  /** strict: never answer with data older than ttl; wait for the refresh instead. */
+  async get({ strict = false } = {}): Promise<Snapshot<T>> {
     const age = this.snap ? Date.now() - this.snap.fetchedAt : Infinity;
     if (this.snap && age < this.ttlMs) return this.snap;
-    if (this.snap && age < this.maxStaleMs) {
+    if (this.snap && age < this.maxStaleMs && !strict) {
       void this.refresh(); // errors are absorbed inside refresh()
       return this.snap;
     }
