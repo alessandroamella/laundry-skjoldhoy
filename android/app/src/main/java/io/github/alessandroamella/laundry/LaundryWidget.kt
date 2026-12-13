@@ -15,10 +15,14 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.concurrent.thread
 
 const val BASE = "https://laundry-skjoldhoy.vercel.app"
 const val DEFAULT_BLOCK = 9533
+/** Older than this, the cached data is hidden: countdowns from hours ago mean nothing. */
+const val STALE_MS = 30 * 60_000L
 
 val BLOCKS = linkedMapOf(
     9528 to "Blok 1",
@@ -108,16 +112,31 @@ class LaundryWidget : AppWidgetProvider() {
             }
         }
 
+        private fun since(t: Long, now: Long): String {
+            val zone = ZoneId.systemDefault()
+            val then = Instant.ofEpochMilli(t).atZone(zone)
+            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val time = then.format(DateTimeFormatter.ofPattern("HH:mm"))
+            return when (then.toLocalDate()) {
+                today -> "at $time"
+                today.minusDays(1) -> "yesterday at $time"
+                else -> then.format(DateTimeFormatter.ofPattern("d MMM")) + " at $time"
+            }
+        }
+
         fun render(ctx: Context, id: Int, loading: Boolean = false) {
             val p = prefs(ctx)
             val block = p.getInt("laundry_$id", DEFAULT_BLOCK)
             val json = p.getString("json_$id", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
             val error = p.getBoolean("err_$id", false)
-            val list = json?.optJSONArray("machines")
-            val machines = (0 until (list?.length() ?: 0)).map { list!!.getJSONObject(it) }
             val now = System.currentTimeMillis()
-            val fetchedAt = json?.optString("fetchedAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: now
-            var nextEnd = Long.MAX_VALUE
+            val fetchedAt = json?.optString("fetchedAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+                ?: p.getLong("at_$id", now)
+            val stale = json != null && now - fetchedAt > STALE_MS
+            val list = if (stale) null else json?.optJSONArray("machines")
+            val machines = (0 until (list?.length() ?: 0)).map { list!!.getJSONObject(it) }
+            // redraw when the data goes stale, or when the next countdown ends
+            var nextEnd = if (json != null && !stale) fetchedAt + STALE_MS else Long.MAX_VALUE
 
             fun build(layout: Int, itemLayout: Int, tall: Boolean): RemoteViews {
                 val rv = RemoteViews(ctx.packageName, layout)
@@ -127,6 +146,7 @@ class LaundryWidget : AppWidgetProvider() {
                     when {
                         loading -> "Updating"
                         error -> "Offline"
+                        stale -> "Not updated"
                         else -> json?.optString("updated") ?: ""
                     },
                 )
@@ -143,6 +163,7 @@ class LaundryWidget : AppWidgetProvider() {
                     when {
                         loading -> "Loading…"
                         error -> "Couldn't reach the server. Tap ↻ to try again."
+                        stale -> "Last update ${since(fetchedAt, now)}. Tap ↻ to refresh."
                         else -> "Tap ↻ to load"
                     },
                 )
@@ -196,7 +217,8 @@ class LaundryWidget : AppWidgetProvider() {
             )
             AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
 
-            // redraw (no network) when the next countdown ends, so it shows "done?" instead of going negative
+            // redraw (no network) when the next countdown ends, so it shows "done?" instead of going negative,
+            // and when the data goes stale, so old countdowns are replaced by "Not updated"
             val alarms = ctx.getSystemService(AlarmManager::class.java)
             val tick = pending(ctx, ACTION_TICK, id)
             if (nextEnd == Long.MAX_VALUE) alarms.cancel(tick) else alarms.set(AlarmManager.RTC, nextEnd + 1_000, tick)
